@@ -1,0 +1,44 @@
+name: Keepalive
+
+# 目的：GitHub 规定「仓库连续 60 天没有任何提交」会停用所有 schedule 定时任务。
+# 这里每月 1 号 03:00 UTC（北京 11:00）提交一次时间戳，让仓库永远算作「有活动」，
+# 保证 check.yml 的每小时自动更新不会被悄悄关掉。
+on:
+  schedule:
+    - cron: '0 3 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: keepalive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Touch keepalive file
+        run: |
+          set -euo pipefail
+          now=$(date -u '+%Y-%m-%d %H:%M:%S UTC')
+          echo "${now}" > keepalive.txt
+          echo "写入 keepalive.txt: ${now}"
+
+      - name: Commit
+        run: |
+          set -euo pipefail
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add keepalive.txt
+          if git diff --cached --quiet; then
+            echo "无变更，跳过提交"
+            exit 0
+          fi
+          git commit -m "chore: keepalive $(date -u '+%Y-%m-%d')"
+          git push

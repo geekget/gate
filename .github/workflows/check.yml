@@ -1,8 +1,8 @@
 name: VPN Gate Node Check
 
+# 已停用（2026-12-11）：本账号 Cloudflare Workers 出站 TCP 被平台拒绝（TCP Loop detected），
+# 无法握手 SSTP，检测恒为 0。现改用 sstp-local.yml，在 GitHub runner 本地检测。
 on:
-  schedule:
-    - cron: '*/30 * * * *'
   workflow_dispatch:
     inputs:
       max_nodes:

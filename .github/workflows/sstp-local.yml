@@ -1,0 +1,84 @@
+name: SSTP Residential Nodes (local check)
+
+# 24 小时自动更新：每小时整点跑一次（UTC）。
+# 检测在 GitHub runner 本地完成（TCP 探测 + IP 归属查询），不依赖 Cloudflare Worker。
+on:
+  schedule:
+    - cron: '0 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: sstp-local
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run SSTP local check
+        env:
+          PROBE_TIMEOUT: '5'
+          CONCURRENCY: '32'
+          MAX_PROBE: '0'
+          OVPN_EXPORT: '40'
+          MIN_RESIDENTIAL: '0'
+        run: python sstp_local.py
+
+      - name: Ensure GitHub Pages is enabled
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -u
+          api="https://api.github.com/repos/${GITHUB_REPOSITORY}/pages"
+          auth=(-H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json")
+          status=$(curl -sS -o /tmp/pages.json -w '%{http_code}' "${auth[@]}" "${api}")
+          echo "GET ${api} -> ${status}"
+          if [ "${status}" = "404" ]; then
+            create=$(curl -sS -o /tmp/pages-create.json -w '%{http_code}' -X POST \
+              "${auth[@]}" -H "Content-Type: application/json" \
+              -d '{"build_type":"workflow"}' "${api}")
+            echo "POST ${api} -> ${create}"
+            case "${create}" in
+              201|204|409) echo "Pages 已启用" ;;
+              *) echo "::error::启用 Pages 失败（HTTP ${create}），请手动在 Settings → Pages 选择 GitHub Actions"; cat /tmp/pages-create.json; exit 1 ;;
+            esac
+          fi
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+      - name: Show URLs
+        run: |
+          echo "订阅：https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/nodes.txt"
+          echo "仪表盘：https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/"
+          echo "OpenVPN：https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/ovpn/"
